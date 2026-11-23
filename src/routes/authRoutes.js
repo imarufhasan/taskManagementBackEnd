@@ -4,6 +4,7 @@ const router = express.Router();
 const {
   registerUser,
   loginUser,
+  refreshAccessToken,
   getProfile,
   updateProfile,
   deleteProfile,
@@ -17,6 +18,8 @@ const protect = require("../middleware/authMiddleware");
 router.post("/register", registerUser);
 
 router.post("/login", loginUser);
+
+router.post("/refresh-token", refreshAccessToken);
 
 // protected
 router.get("/profile", protect, getProfile);

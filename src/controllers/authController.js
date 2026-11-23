@@ -1,6 +1,10 @@
 const User = require("../models/User");
 const bcrypt = require("bcrypt");
-const generateToken = require("../utils/generateToken");
+const jwt = require("jsonwebtoken");
+const {
+  generateAccessToken,
+  generateRefreshToken,
+} = require("../utils/generateToken");
 
 const registerUser = async (req, res) => {
   try {
@@ -28,9 +32,15 @@ const registerUser = async (req, res) => {
       password: hashPassword,
     });
 
+    const accessToken = generateAccessToken(user._id);
+    const refreshToken = generateRefreshToken(user._id);
+
     res.status(201).json({
       status: true,
       message: "User registered successfully",
+      token: accessToken,
+      accessToken,
+      refreshToken,
       user: {
         id: user._id,
         name: user.name,
@@ -67,12 +77,15 @@ const loginUser = async (req, res) => {
       });
     }
 
-    const token = generateToken(user._id);
+    const accessToken = generateAccessToken(user._id);
+    const refreshToken = generateRefreshToken(user._id);
 
     res.json({
       status: true,
       message: "Login successful",
-      token,
+      token: accessToken,
+      accessToken,
+      refreshToken,
       user: {
         id: user._id,
         name: user.name,
@@ -83,6 +96,48 @@ const loginUser = async (req, res) => {
     res.status(500).json({
       status: false,
       message: error.message,
+    });
+  }
+};
+
+const refreshAccessToken = async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({
+        status: false,
+        message: "Refresh token is required",
+      });
+    }
+
+    const decoded = jwt.verify(
+      refreshToken,
+      process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET || "default_refresh_secret"
+    );
+
+    const user = await User.findById(decoded.id);
+    if (!user) {
+      return res.status(401).json({
+        status: false,
+        message: "User no longer exists",
+      });
+    }
+
+    const newAccessToken = generateAccessToken(user._id);
+    const newRefreshToken = generateRefreshToken(user._id);
+
+    return res.status(200).json({
+      status: true,
+      message: "Token refreshed successfully",
+      token: newAccessToken,
+      accessToken: newAccessToken,
+      refreshToken: newRefreshToken,
+    });
+  } catch (error) {
+    return res.status(401).json({
+      status: false,
+      message: "Invalid or expired refresh token",
     });
   }
 };
@@ -248,6 +303,7 @@ const getAllUsers = async (req, res) => {
 module.exports = {
   registerUser,
   loginUser,
+  refreshAccessToken,
   getProfile,
   updateProfile,
   deleteProfile,

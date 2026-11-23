@@ -1,6 +1,4 @@
 node_modules/
-.env
 
 # Environment variables
-.env
-.env.*
+config.bat

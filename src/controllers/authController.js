@@ -6,30 +6,49 @@ const {
   generateRefreshToken,
 } = require("../utils/generateToken");
 
+const formatUserResponse = (user) => ({
+  id: user._id,
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  role: user.role || "employee",
+  department: user.department || "General",
+  avatar: user.avatar || "",
+  phone: user.phone || "",
+  isActive: user.isActive !== undefined ? user.isActive : true,
+  createdAt: user.createdAt,
+});
+
 const registerUser = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, role, department, phone, avatar } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({
-        message: "All fields are required",
+        status: false,
+        message: "Name, email, and password are required",
       });
     }
 
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: email.toLowerCase().trim() });
 
     if (existingUser) {
       return res.status(400).json({
-        message: "User already exists",
+        status: false,
+        message: "User with this email already exists",
       });
     }
 
     const hashPassword = await bcrypt.hash(password, 10);
 
     const user = await User.create({
-      name,
-      email,
+      name: name.trim(),
+      email: email.toLowerCase().trim(),
       password: hashPassword,
+      role: role === "admin" ? "admin" : "employee",
+      department: department?.trim() || "General",
+      phone: phone?.trim() || "",
+      avatar: avatar?.trim() || "",
     });
 
     const accessToken = generateAccessToken(user._id);
@@ -41,11 +60,7 @@ const registerUser = async (req, res) => {
       token: accessToken,
       accessToken,
       refreshToken,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-      },
+      user: formatUserResponse(user),
     });
   } catch (error) {
     res.status(500).json({
@@ -59,7 +74,14 @@ const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    const user = await User.findOne({ email }).select("+password");
+    if (!email || !password) {
+      return res.status(400).json({
+        status: false,
+        message: "Email and password are required",
+      });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase().trim() }).select("+password");
 
     if (!user) {
       return res.status(404).json({
@@ -68,12 +90,19 @@ const loginUser = async (req, res) => {
       });
     }
 
+    if (!user.isActive) {
+      return res.status(403).json({
+        status: false,
+        message: "Your account has been deactivated. Please contact an administrator.",
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
       return res.status(400).json({
         status: false,
-        message: "Invalid password",
+        message: "Invalid credentials",
       });
     }
 
@@ -86,11 +115,7 @@ const loginUser = async (req, res) => {
       token: accessToken,
       accessToken,
       refreshToken,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-      },
+      user: formatUserResponse(user),
     });
   } catch (error) {
     res.status(500).json({
@@ -124,6 +149,13 @@ const refreshAccessToken = async (req, res) => {
       });
     }
 
+    if (!user.isActive) {
+      return res.status(403).json({
+        status: false,
+        message: "Your account has been deactivated.",
+      });
+    }
+
     const newAccessToken = generateAccessToken(user._id);
     const newRefreshToken = generateRefreshToken(user._id);
 
@@ -133,6 +165,7 @@ const refreshAccessToken = async (req, res) => {
       token: newAccessToken,
       accessToken: newAccessToken,
       refreshToken: newRefreshToken,
+      user: formatUserResponse(user),
     });
   } catch (error) {
     return res.status(401).json({
@@ -142,7 +175,6 @@ const refreshAccessToken = async (req, res) => {
   }
 };
 
-// getProfile
 const getProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select("-password");
@@ -157,7 +189,7 @@ const getProfile = async (req, res) => {
     return res.status(200).json({
       status: true,
       message: "Profile fetched successfully",
-      user,
+      user: formatUserResponse(user),
     });
   } catch (error) {
     return res.status(500).json({
@@ -169,7 +201,7 @@ const getProfile = async (req, res) => {
 
 const updateProfile = async (req, res) => {
   try {
-    const { name, email } = req.body;
+    const { name, department, phone, avatar } = req.body;
 
     const user = await User.findById(req.user._id);
 
@@ -180,19 +212,17 @@ const updateProfile = async (req, res) => {
       });
     }
 
-    user.name = name || user.name;
-    user.email = email || user.email;
+    if (name) user.name = name.trim();
+    if (department !== undefined) user.department = department.trim();
+    if (phone !== undefined) user.phone = phone.trim();
+    if (avatar !== undefined) user.avatar = avatar.trim();
 
     await user.save();
 
     res.status(200).json({
       status: true,
       message: "Profile updated successfully",
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-      },
+      user: formatUserResponse(user),
     });
   } catch (error) {
     res.status(500).json({
@@ -211,10 +241,13 @@ const deleteProfile = async (req, res) => {
         message: "User not found",
       });
     }
-    await user.deleteOne();
+    // Deactivate user instead of hard-deleting to preserve historical task audit logs
+    user.isActive = false;
+    await user.save();
+
     res.status(200).json({
       status: true,
-      message: "Profile deleted successfully",
+      message: "Account deactivated successfully",
     });
   } catch (error) {
     res.status(500).json({
@@ -224,7 +257,6 @@ const deleteProfile = async (req, res) => {
   }
 };
 
-// changePassword
 const changePassword = async (req, res) => {
   try {
     const { oldPassword, newPassword } = req.body;
@@ -276,17 +308,24 @@ const changePassword = async (req, res) => {
   }
 };
 
-// all user
 const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find().select("-password");
+    const { search, role, department } = req.query;
+    const query = { isActive: true };
 
-    if (users.length === 0) {
-      return res.status(404).json({
-        status: false,
-        message: "No users found",
-      });
+    if (search) {
+      query.$or = [
+        { name: { $regex: search, $options: "i" } },
+        { email: { $regex: search, $options: "i" } },
+      ];
     }
+    if (role) query.role = role;
+    if (department) query.department = department;
+
+    const users = await User.find(query)
+      .select("_id name email role department avatar phone isActive")
+      .sort({ name: 1 });
+
     res.status(200).json({
       status: true,
       message: "Users fetched successfully",

@@ -3,7 +3,9 @@ const cors = require("cors");
 const requestLogger = require("./src/middleware/requestLogger");
 
 const authRoutes = require("./src/routes/authRoutes");
+const userRoutes = require("./src/routes/userRoutes");
 const taskRoutes = require("./src/routes/taskRoutes");
+const notificationRoutes = require("./src/routes/notificationRoutes");
 const errorHandler = require("./src/middleware/errorMiddleware");
 
 const app = express();
@@ -17,13 +19,15 @@ app.use(requestLogger);
 app.get("/", (req, res) => {
   res.status(200).json({
     status: true,
-    message: "Task Manager API is running 🚀",
+    message: "Task Manager Multi-User Platform API is running 🚀",
   });
 });
 
-// Routes
+// Mount Routes
 app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
 app.use("/api/tasks", taskRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // 404 Route
 app.use((req, res) => {
